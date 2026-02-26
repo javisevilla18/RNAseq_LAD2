@@ -1,0 +1,6146 @@
+---
+title: "01. RNAseq CLS"
+author: "Javi"
+date: "2024-12-12"
+output:
+  html_document:
+    #df_print: paged
+    toc: yes
+  pdf_document:
+    number_sections: no
+    toc: yes
+linkcolor: red
+header-includes: \renewcommand{\contentsname}{Contenidos}
+citecolor: blue
+toccolor: blue
+urlcolor: blue
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+	echo = TRUE,
+	cache = TRUE,
+	fig.align = "center")
+
+library(tidyverse)
+library(tidymodels)
+
+
+
+```
+
+
+\
+
+
+## 1.1. Carga de datos
+
+\
+
+### Librerías necesarias
+
+\
+
+```{r}
+
+
+library(rhdf5) #provides functions for handling hdf5 file formats (kallisto outputs bootstraps in this format)
+
+library(tidyverse) # provides access to Hadley Wickham's collection of R packages for data science, which we will use throughout the course
+
+library(tximport) # package for getting Kallisto results into R
+
+library(ensembldb) #helps deal with ensembl
+
+library(EnsDb.Hsapiens.v86) #replace with your organism-specific database package
+
+library(beepr) #just for fun
+
+```
+
+\
+
+
+---
+
+\
+
+
+### Carga de los metadatos sobre las muestras
+
+\
+
+```{r}
+
+
+#there are LOTS of ways to read data into R, but the readr package (from tidyverse) is one of the simplest
+targets <- read_tsv("E:\\PRINCESA\\CELIA\\RNAseq\\data\\studydesign.txt")
+targets
+
+# targets <- targets %>% 
+#   dplyr::filter(cell_line == "Mec1")
+# 
+# targets
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+### Anotaciones a partir del genoma de referencia para los nombres de los genes
+
+\
+
+```{r}
+
+
+# get annotations using organism-specific package from Ensembl
+Tx <- transcripts(EnsDb.Hsapiens.v86, columns=c("tx_id", "gene_name"))
+Tx <- as_tibble(Tx)
+
+Tx
+#need to change first column name to 'target_id'
+Tx <- dplyr::rename(Tx, target_id = tx_id)
+#transcrip ID needs to be the first column in the dataframe
+Tx <- dplyr::select(Tx, "target_id", "gene_name")
+
+Tx
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+
+### Carga de los datos de abundancia generados por kallisto
+
+\
+
+```{r}
+
+
+# import Kallisto transcript counts into R using Tximport
+
+path <- c("E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\A1\\abundance.tsv", 
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\A2\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\A3\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\A4\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\B1\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\B2\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\B3\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\B4\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\C1\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\C2\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\C3\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\C4\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\D1\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\D2\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\D3\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\D4\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\E1\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\E2\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\E3\\abundance.tsv",
+          "E:\\PRINCESA\\CELIA\\RNAseq\\data\\kallisto_output\\E4\\abundance.tsv")
+# copy the abundance files to the working directory and rename so that each sample has a unique name
+Txi_gene <- tximport(path,
+                     type = "kallisto",
+                     tx2gene = Tx,
+                     txOut = FALSE, #How does the result change if this =FALSE vs =TRUE?
+                     countsFromAbundance = "lengthScaledTPM",
+                     ignoreTxVersion = TRUE)
+
+
+#take a look at the type of object you just created
+class(Txi_gene)
+names(Txi_gene)
+str(Txi_gene)
+
+base::print("Step 1 complete!")
+
+# if you want to write your counts or TPM to a file on your harddrive
+# if you exported transcript level data and want to append your gene symbols to the data frame
+# Txi_trans <- as_tibble(Txi_trans$counts, rownames = "target_id")
+# Txi_trans <- left_join(Txi_trans, Tx)
+
+
+```
+
+
+### Exportar datos para subir a GEO: solo células naif, alérgicas y desensibilizadas 2h
+
+```{r}
+
+TPM_export <- Txi_gene$abundance[, 1:12]
+counts_export <- Txi_gene$counts[, 1:12]
+length_export <- Txi_gene$length[, 1]
+
+sample_names <- c("Naive.1", "Naive.2", "Naive.3", "Naive.4",
+                  "ALL.1", "ALL.2", "ALL.3", "ALL.4",
+                  "DS.1", "DS.2", "DS.3", "DS.4")
+
+colnames(TPM_export) <- sample_names
+colnames(counts_export) <- sample_names
+
+TPM_export <- data.frame(geneID = row.names(TPM_export), TPM_export)
+counts_export <- data.frame(geneID = row.names(counts_export), counts_export)
+length_export <- data.frame(geneID = names(length_export), length_export)
+colnames(length_export) <- c("geneID", "gene_length")
+
+
+```
+
+```{r}
+
+write_tsv(TPM_export, "E:\\PRINCESA\\CELIA\\RNAseq\\Data_submission_to_GEO\\Processed_data\\gene_level_tpm.txt")
+write_tsv(counts_export, "E:\\PRINCESA\\CELIA\\RNAseq\\Data_submission_to_GEO\\Processed_data\\gene_level_counts.txt")
+write_tsv(length_export, "E:\\PRINCESA\\CELIA\\RNAseq\\Data_submission_to_GEO\\Processed_data\\gene_level_length.txt")
+
+
+```
+
+
+
+
+\
+
+
+---
+
+\
+
+
+## 1.2. Filtrado y normalización de datos
+
+\
+
+### Carga de librerías
+
+\
+
+```{r}
+
+
+library(tidyverse) # already know about this from Step 1 script
+
+library(edgeR) # well known package for differential expression analysis, but we only use for the DGEList object and for normalization methods
+
+library(matrixStats) # let's us easily calculate stats on rows or columns of a data matrix
+
+library(cowplot) # allows you to combine multiple plots in one figure
+
+
+```
+
+\
+
+----
+
+\
+
+### Análisis exploratorio inicial de los datos de abundancia
+
+\
+
+```{r}
+
+
+# Examine your data up to this point
+myTPM <- Txi_gene$abundance
+myCounts <- Txi_gene$counts
+
+head(myTPM)
+colSums(myTPM)
+
+head(myCounts)
+colSums(myCounts)
+
+# capture sample labels from the study design file that you worked with and saved as 'targets' in step 1
+targets
+sampleLabels <- targets$sample
+
+sampleLabels
+
+# Generate summary stats for your data
+
+# 1st, calculate summary stats for each transcript or gene, and add these to your data matrix
+# then use the base R function 'transform' to modify the data matrix (equivalent of Excel's '=')
+# then we use the 'rowSds', 'rowMeans' and 'rowMedians' functions from the matrixStats package
+myTPM.stats <- transform(myTPM, 
+                         SD=rowSds(myTPM), 
+                         AVG=rowMeans(myTPM),
+                         MED=rowMedians(myTPM))
+
+# look at what you created
+head(myTPM.stats)
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+
+```{r}
+
+
+# produce a scatter plot of the transformed data
+ggplot(myTPM.stats) + 
+  aes(x = SD, y = MED) +
+  geom_point(shape=16, size=1)
+
+
+# How would these graphs change if you log2 converted the data?
+
+# Let's expand on the plot above a bit more and take a look at each 'layer' of the ggplot code
+ggplot(myTPM.stats) + 
+  aes(x = SD, y = MED) +
+  geom_point(shape=16, size=1) +
+  geom_smooth(method=lm) +
+  geom_hex(show.legend = FALSE) +
+  labs(y="Median", x = "Standard deviation",
+       title="Transcripts per million (TPM)",
+       subtitle="unfiltered, non-normalized data") +
+  theme_classic() +
+  theme_dark() + 
+  theme_bw()
+
+```
+
+\
+
+
+---
+
+\
+
+### Objeto DGElist de las cuentas crudas: cuentas por millón y transformación logarítmica (en base 2)
+
+\
+
+
+```{r}
+
+myDGEList <- DGEList(myCounts)
+# take a look at the DGEList object 
+myDGEList
+
+
+# use the 'cpm' function from EdgeR to get counts per million
+cpm <- edgeR::cpm(myDGEList) 
+colSums(cpm)
+
+#log2-transform
+log2.cpm <- edgeR::cpm(myDGEList, log=TRUE)
+
+# 'coerce' your data matrix to a dataframe so that you can use tidyverse tools on it
+log2.cpm.df <- as_tibble(log2.cpm, rownames = "geneID")
+log2.cpm.df
+# add your sample names to this dataframe (we lost these when we read our data in with tximport)
+colnames(log2.cpm.df) <- c("geneID", sampleLabels)
+
+log2.cpm.df
+
+
+# use the tidy package to 'pivot' your dataframe (from wide to long)
+
+log2.cpm.df.pivot <- pivot_longer(log2.cpm.df, # dataframe to be pivoted
+                                  cols = A1:E4, # column names to be stored as a SINGLE variable
+                                  names_to = "samples", # name of that new variable (column)
+                                  values_to = "expression") # name of new variable (column) storing all the values (data)
+
+# let's look at the impact of pivoting the data
+log2.cpm.df.pivot
+
+# now it is easy to plot this pivoted data
+ggplot(log2.cpm.df.pivot) +
+  aes(x=samples, y=expression, fill=samples) +
+  geom_violin(trim = FALSE, show.legend = FALSE) +
+  stat_summary(fun = "median",
+               geom = "point",
+               shape = 95,
+               size = 10,
+               color = "black",
+               show.legend = FALSE) +
+  labs(y="log2 expression", x = "sample",
+       title="Log2 Counts per Million (CPM)",
+       subtitle="unfiltered, non-normalized",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+# what do you think of the distribution of this data?
+# Try using coord_flip() at the end of the ggplot code
+
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+### Filtrado de los genes: expresión por encima de una cuenta por millón en al menos 4 muestras
+
+\
+
+
+```{r}
+
+
+#first, take a look at how many genes or transcripts have no read counts at all
+table(rowSums(myDGEList$counts==0)==20)
+
+# breaking down the line above is a little tricky.  Let's try:
+# 1st - 'myDGEList$counts==0' returns a new 'logical matrix' where each observation (gene) is evaluated (TRUE/FALSE) for each variable (sample) as to whether it has zero counts
+# 2nd - passing this logical matrix to 'rowsums' allows you to sum the total number of times an observation was 'TRUE' across all samples
+# 3rd - adding the '==6' is a simple way of asking how many of the rowsums equaled 6. In other words, how many genes had 0 counts (TRUE) for all samples in our dataset
+# 4th - passing all this to the 'table' function just provides a handy way to summarize the large logical produced in the previous step
+
+
+
+
+# now set some cut-off to get rid of genes/transcripts with low counts
+# again using rowSums to tally up the 'TRUE' results of a simple evaluation
+# how many genes had more than 1 CPM (TRUE) in at least 3 samples
+
+# The line below is important! This is where the filtering starts
+# Be sure to adjust this cutoff for the number of samples in the smallest group of comparison.
+keepers <- rowSums(cpm>1)>=4
+# now use base R's simple subsetting method to filter your DGEList based on the logical produced above
+myDGEList.filtered <- myDGEList[keepers,]
+dim(myDGEList.filtered)
+
+
+
+```
+
+
+\
+
+
+```{r}
+
+log2.cpm.filtered <- edgeR::cpm(myDGEList.filtered, log=TRUE)
+log2.cpm.filtered.df <- as_tibble(log2.cpm.filtered, rownames = "geneID")
+colnames(log2.cpm.filtered.df) <- c("geneID", sampleLabels)
+# pivot this FILTERED data, just as you did earlier
+log2.cpm.filtered.df.pivot <- pivot_longer(log2.cpm.filtered.df, # dataframe to be pivoted
+                                           cols = -1, # column names to be stored as a SINGLE variable
+                                           names_to = "samples", # name of that new variable (column)
+                                           values_to = "expression") # name of new variable (column) storing all the values (data)
+
+
+ggplot(log2.cpm.filtered.df.pivot) +
+  aes(x=samples, y=expression, fill=samples) +
+  geom_violin(trim = FALSE, show.legend = FALSE) +
+  stat_summary(fun = "median", 
+               geom = "point", 
+               shape = 95, 
+               size = 10, 
+               color = "black", 
+               show.legend = FALSE) +
+  labs(y="log2 expression", x = "sample",
+       title="Log2 Counts per Million (CPM)",
+       subtitle="filtered, non-normalized",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+### Normalización de los datos entre muestras: método TMM
+
+\
+
+
+```{r}
+
+
+# Normalize your data
+myDGEList.filtered.norm <- calcNormFactors(myDGEList.filtered, method = "TMM")
+# take a look at this new DGEList object...how has it changed?
+
+myDGEList.filtered.norm
+
+# use the 'cpm' function from EdgeR to get counts per million from your normalized data
+log2.cpm.filtered.norm <- edgeR::cpm(myDGEList.filtered.norm, log=TRUE)
+log2.cpm.filtered.norm.df <- as_tibble(log2.cpm.filtered.norm, rownames = "geneID")
+colnames(log2.cpm.filtered.norm.df) <- c("geneID", sampleLabels)
+# pivot this NORMALIZED data, just as you did earlier
+log2.cpm.filtered.norm.df.pivot <- pivot_longer(log2.cpm.filtered.norm.df, # dataframe to be pivoted
+                                                cols = -1, # column names to be stored as a SINGLE variable
+                                                names_to = "samples", # name of that new variable (column)
+                                                values_to = "expression") # name of new variable (column) storing all the values (data)
+
+
+ggplot(log2.cpm.filtered.norm.df.pivot) +
+  aes(x=samples, y=expression, fill=samples) +
+  geom_violin(trim = FALSE, show.legend = FALSE) +
+  stat_summary(fun = "median", 
+               geom = "point", 
+               shape = 95, 
+               size = 10, 
+               color = "black", 
+               show.legend = FALSE) +
+  labs(y="log2 expression", x = "sample",
+       title="Log2 Counts per Million (CPM)",
+       subtitle="filtered, TMM normalized",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+
+base::print("Step 2 complete!")
+
+```
+
+
+```{r}
+
+write_csv(log2.cpm.filtered.norm.df, file = "E:\\PRINCESA\\CELIA\\RNAseq\\results\\log2cpm_filtered_normTMM_coma.csv")
+write_csv2(log2.cpm.filtered.norm.df, file = "E:\\PRINCESA\\CELIA\\RNAseq\\results\\log2cpm_filtered_normTMM_puntoycoma.csv")
+
+
+```
+
+
+
+
+\
+
+
+---
+
+\
+
+
+## 1.3. Análisis exploratorio multivariable de los datos
+
+\
+
+### Variables de interés: tratamiento
+
+\
+
+```{r}
+
+# Identify variables of interest in study design file
+targets
+treatment <- targets$group
+treatment <- factor(treatment)
+treatment
+
+# for this part you'll use your normalized and filtered data in log2 cpm
+
+log2.cpm.filtered.norm.df
+
+```
+
+\
+
+
+---
+
+\
+
+### Clustering jerárquico
+
+\
+
+```{r}
+
+
+#hierarchical clustering can only work on a data matrix, not a data frame
+
+#try using filtered and unfiltered data...how does this change the result?
+#try other distance methods (e.g. switch from 'maximum' to 'euclidean')...how does this change the result?
+
+
+distance <- dist(t(log2.cpm.filtered.norm), method = "euclidean") #other distance methods are "euclidean", maximum", "manhattan", "canberra", "binary" or "minkowski"
+
+clusters <- hclust(distance, method = "ward.D2") #other agglomeration methods are "ward.D", "ward.D2", "single", "complete", "average", "mcquitty", "median", or "centroid"
+plot(clusters, labels=sampleLabels)
+
+```
+
+
+
+\
+
+
+
+---
+
+\
+
+
+### Análisis de componentes principales (PCA)
+
+\
+
+
+```{r}
+
+# Principal component analysis (PCA)
+pca.res <- prcomp(t(log2.cpm.filtered.norm), scale.=T, retx=T)
+
+#look at the PCA result (pca.res) that you just created
+ls(pca.res)
+summary(pca.res) # Prints variance summary for all principal components.
+head(pca.res$rotation) #$rotation shows you how much each gene influenced each PC (called 'scores')
+
+head((pca.res$rotation)^2) #$rotation shows you how much each gene influenced each PC (called 'scores')
+colSums((pca.res$rotation)^2)
+
+
+pca.res$x # 'x' shows you how much each sample influenced each PC (called 'loadings')
+
+#note that these have a magnitude and a direction (this is the basis for making a PCA plot)
+screeplot(pca.res) # A screeplot is a standard way to view eigenvalues for each PCA
+
+pca.res$sdev
+pc.var<-pca.res$sdev^2 # sdev^2 captures these eigenvalues from the PCA result
+pc.per<-round(pc.var/sum(pc.var)*100, 1) # we can then use these eigenvalues to calculate the percentage variance explained by each PC
+pc.per
+
+```
+
+\
+
+---
+
+\
+
+```{r}
+
+# Visualize your PCA result 
+#lets first plot any two PCs against each other
+#We know how much each sample contributes to each PC (loadings), so let's plot
+pca.res.df <- as_tibble(pca.res$x)
+pca.res.df$treatment <- targets$group
+
+pca.res.df
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca1.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df) +
+  aes(x=PC1, y=PC2, label=sampleLabels, color = treatment) +
+  geom_point(size=4) +
+  # geom_label() +
+  # stat_ellipse() +
+  xlab(paste0("PC1 (",pc.per[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed() +
+  theme_bw()
+
+dev.off()
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca2.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df) +
+  aes(x=PC1, y=PC2, label=sampleLabels, color = treatment) +
+  geom_point(size=4) +
+  geom_label() +
+  # stat_ellipse() +
+  xlab(paste0("PC1 (",pc.per[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed() +
+  theme_bw()
+
+dev.off()
+
+
+# Uncomment 'coord_fixed()' to apply the correct aspect ratio
+# Uncomment 'stat_ellipse()' to see how you can circle clusters on the PCA
+# How would this PCA look if you used raw counts (myCounts) instead of log2 CPM?
+# What are the disadvantages of looking at a PCA result using such a simple XY plot?
+
+```
+
+\
+
+
+
+---
+
+\
+
+
+### Análisis de componentes principales (PCA) de solo naif, alérgicas y desensibilizadas 2 horas
+
+\
+
+```{r}
+
+# Seleccion de solo los grupos de naif, alérgicas y desensibilizadas 2 horas
+
+log2.cpm.filtered.norm_3groups <- log2.cpm.filtered.norm[, 1:12]
+
+```
+
+
+
+```{r}
+
+# Principal component analysis (PCA)
+pca.res_3groups <- prcomp(t(log2.cpm.filtered.norm_3groups), scale.=T, retx=T)
+
+#look at the PCA result (pca.res) that you just created
+ls(pca.res_3groups)
+summary(pca.res_3groups) # Prints variance summary for all principal components.
+head(pca.res_3groups$rotation) #$rotation shows you how much each gene influenced each PC (called 'scores')
+
+head((pca.res_3groups$rotation)^2) #$rotation shows you how much each gene influenced each PC (called 'scores')
+colSums((pca.res_3groups$rotation)^2)
+
+
+pca.res_3groups$x # 'x' shows you how much each sample influenced each PC (called 'loadings')
+
+#note that these have a magnitude and a direction (this is the basis for making a PCA plot)
+screeplot(pca.res_3groups) # A screeplot is a standard way to view eigenvalues for each PCA
+
+pca.res_3groups$sdev
+pc.var_3groups <- pca.res_3groups$sdev^2 # sdev^2 captures these eigenvalues from the PCA result
+pc.per_3groups <- round(pc.var_3groups/sum(pc.var_3groups)*100, 1) # we can then use these eigenvalues to calculate the percentage variance explained by each PC
+pc.per_3groups
+
+```
+
+\
+
+---
+
+\
+
+```{r}
+
+# Visualize your PCA result 
+#lets first plot any two PCs against each other
+#We know how much each sample contributes to each PC (loadings), so let's plot
+pca.res.df_3groups <- as_tibble(pca.res_3groups$x)
+pca.res.df_3groups$treatment <- targets$group[1:12]
+
+pca.res.df_3groups
+
+
+ggplot(pca.res.df_3groups) +
+  aes(x=PC1, y=PC2, label=sampleLabels[1:12], color = treatment[1:12]) +
+  geom_point(size=4) +
+  # geom_label() +
+  # stat_ellipse() +
+  xlab(paste0("PC1 (",pc.per_3groups[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per_3groups[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed() +
+  theme_bw()
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca1_3groups.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df_3groups) +
+  aes(x=PC1, y=PC2, label=sampleLabels[1:12], color = treatment[1:12]) +
+  geom_point(size=4) +
+  # geom_label() +
+  # stat_ellipse() +
+  xlab(paste0("PC1 (",pc.per_3groups[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per_3groups[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed() +
+  theme_bw()
+
+dev.off()
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca2_3groups.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df_3groups) +
+  aes(x=PC1, y=PC2, label=sampleLabels[1:12], color = treatment[1:12]) +
+  geom_point(size=4) +
+  geom_label() +
+  # stat_ellipse() +
+  xlab(paste0("PC1 (",pc.per_3groups[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per_3groups[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed() +
+  theme_bw()
+
+dev.off()
+
+
+# Uncomment 'coord_fixed()' to apply the correct aspect ratio
+# Uncomment 'stat_ellipse()' to see how you can circle clusters on the PCA
+# How would this PCA look if you used raw counts (myCounts) instead of log2 CPM?
+# What are the disadvantages of looking at a PCA result using such a simple XY plot?
+
+```
+
+
+```{r}
+
+
+# MOdificaciones extra: ejes y elipses y colores
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca2_3groups_ellipses_axis.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df_3groups) +
+  aes(x=PC1, y=PC2, label=sampleLabels[1:12], fill = treatment[1:12]) +
+  geom_point(size=3,
+              shape = 21,
+    color = "black") +
+  # geom_label() +
+  stat_ellipse(geom = "polygon",
+    alpha = 0.3,
+    color = NA) +
+  xlab(paste0("PC1 (",pc.per_3groups[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per_3groups[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  coord_fixed(ratio = pc.per_3groups[2]/pc.per_3groups[1]) +
+  # coord_fixed() +
+   scale_fill_manual(
+    values = c("naif"="#dfdfdf", "allergic"="#b3cfe1", "desens_2h"="#8856a7"))+
+  theme_bw() +
+  xlim(-80, 120) + 
+  ylim(-100, 120)
+  
+dev.off()
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Multivariant exploratory analysis\\pca2_3groups_ellipses.tiff",
+     res = 300, width = 8, height = 6, units = "in")
+
+ggplot(pca.res.df_3groups) +
+  aes(x=PC1, y=PC2, label=sampleLabels[1:12], fill = treatment[1:12]) +
+  geom_point(size=3,
+              shape = 21,
+    color = "black") +
+  # geom_label() +
+  stat_ellipse(geom = "polygon",
+    alpha = 0.3,
+    color = NA) +
+  xlab(paste0("PC1 (",pc.per_3groups[1],"%",")")) + 
+  ylab(paste0("PC2 (",pc.per_3groups[2],"%",")")) +
+  labs(title="PCA plot",
+       caption=paste0("produced on ", Sys.time())) +
+  # coord_fixed(ratio = pc.per_3groups[2]/pc.per_3groups[1]) +
+  coord_fixed() +
+   scale_fill_manual(
+    values = c("naif"="#dfdfdf", "allergic"="#b3cfe1", "desens_2h"="#8856a7"))+
+  theme_bw() +
+  xlim(-80, 120) + 
+  ylim(-100, 120)
+  
+dev.off()
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+
+```{r}
+
+# Create a PCA 'small multiples' chart
+# this is another way to view PCA laodings to understand impact of each sample on each pricipal component
+
+pca.res.df <- pca.res$x[,1:4] %>%
+  as_tibble() %>%
+  add_column(sample = sampleLabels,
+             treatment =  targets$group)
+  
+pca.pivot <- pivot_longer(pca.res.df, # dataframe to be pivoted
+                          cols = PC1:PC4, # column names to be stored as a SINGLE variable
+                          names_to = "PC", # name of that new variable (column)
+                          values_to = "loadings") # name of new variable (column) storing all the values (data)
+
+ggplot(pca.pivot) +
+  aes(x=sample, y=loadings, fill=treatment) + # you could iteratively 'paint' different covariates onto this plot using the 'fill' aes
+  geom_bar(stat="identity") +
+  facet_wrap(~PC) +
+  labs(title="PCA 'small multiples' plot",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw() +
+  coord_flip()
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+## 1.4. Expresión génica diferencial
+
+\
+
+
+### Carga de librerías
+
+\
+
+
+```{r}
+
+
+library(tidyverse) # you know it well by now!
+library(limma) # venerable package for differential gene expression using linear modeling
+library(edgeR)
+library(gt)
+library(DT)
+library(plotly)
+
+```
+
+
+\
+
+---
+
+\
+
+
+### Modelización de la relación media-varianza
+
+\
+
+```{r}
+
+# Set up your design matrix
+treatment <- factor(targets$group)
+design <- model.matrix(~0 + treatment)
+
+design
+colnames(design) <- levels(treatment)
+
+design
+
+# NOTE: if you need a paired analysis (a.k.a.'blocking' design) or have a batch effect, the following design is useful
+# design <- model.matrix(~block + treatment)
+# this is just an example. 'block' and 'treatment' would need to be objects in your environment
+
+```
+
+
+\
+
+
+```{r}
+
+# Model mean-variance trend and fit linear model to data
+
+# Use VOOM function from Limma package to model the mean-variance relationship
+v.DEGList.filtered.norm <- voom(myDGEList.filtered.norm, design, plot = TRUE)
+
+v.DEGList.filtered.norm
+
+# fit a linear model to your data
+fit <- lmFit(v.DEGList.filtered.norm, design)
+
+fit
+
+```
+
+
+\
+
+
+----
+
+\
+
+
+
+
+
+### Comparaciones entre grupos
+
+\
+
+
+```{r}
+
+
+# Contrast matrix
+contrast.matrix <- makeContrasts(allergy = allergic - naif,
+                                 desens2 = desens_2h - allergic,
+                                 desens6 = desens_6h - allergic,
+                                 desens24 = desens_24h - allergic,
+                                 levels=design)
+
+contrast.matrix
+
+```
+
+\
+
+
+```{r}
+
+# extract the linear model fit
+fits <- contrasts.fit(fit, contrast.matrix)
+fits
+
+#get bayesian stats for your linear model fit
+ebFit <- eBayes(fits)
+ebFit
+#write.fit(ebFit, file="lmfit_results.txt")
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+
+
+### Visualización de datos de expresión génica diferencial: alergia
+
+\
+
+
+```{r}
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=1, number=10, sort.by = "logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID")
+
+myTopHits.df
+
+gt(myTopHits.df)
+
+
+# adj.P.Val is your adjusted P value, also known as an FDR (if BH method was used for multiple testing correction)
+# B statistic is the log-odds that that gene is differentially expressed. If B = 1.5, then log odds is e^1.5, where e is euler's constant (approx. 2.718).  So, the odds of differential expression os about 4.8 to 1
+# t statistic is ratio of the logFC to the standard error (where the error has been moderated across all genes...because of Bayesian approach)
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+# in topTable function above, set 'number=40000' to capture all genes
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=1, number=40000, sort.by="logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID") %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Allergy_vs_Naif\\VolcanoPlot_data.tsv") 
+
+myTopHits.df_sign <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Allergy_vs_Naif\\VolcanoPlot_data_significant.tsv") 
+
+
+myTopHits.df_sign_large_effect <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05 & (logFC >= 1 | logFC <= -1)) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign_large_effect, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Allergy_vs_Naif\\VolcanoPlot_data_significant_largeeffect.tsv")
+
+
+# now plot
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC, text = paste("Symbol:", geneID)) +
+  geom_point(size=1) +
+  geom_hline(yintercept = -log10(0.05), linetype="longdash", colour="grey", linewidth=1) +
+  geom_vline(xintercept = 1, linetype="longdash", colour="#BE684D", linewidth=1) +
+  geom_vline(xintercept = -1, linetype="longdash", colour="#2C467A", linewidth=1) +
+  # annotate("rect", xmin = 0, xmax = 15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#BE684D") +
+  # annotate("rect", xmin = 0, xmax = -15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#2C467A") +
+  labs(title="Volcano plot",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+vplot
+
+
+
+```
+
+\
+
+```{r}
+
+myTopHits.df <- myTopHits.df %>% 
+  dplyr::mutate(change = as.factor(ifelse(adj.P.Val < 0.05 & logFC >= 1, "1.upregulated",
+                                          ifelse(adj.P.Val < 0.05 & logFC <= -1, "2.downregulated", "0.ns"))))
+
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC) +
+  geom_point(aes(color = change), size = 1) +
+  geom_text(data = subset(myTopHits.df, adj.P.Val < 0.05 & (logFC >= 1|logFC <= -1)), aes(label = geneID), vjust = 1, hjust = 1, size = 2) +
+  theme_bw() +
+  scale_color_manual(values = c("grey", "red", "blue")) +
+  labs(title="Volcano plot - Allergy",
+       caption=paste0("produced on ", Sys.time())) +
+  theme(legend.position = "none") 
+  
+
+vplot
+
+ggsave("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Allergy_vs_Naif\\volcano_plot.tiff", plot = vplot, 
+       device = "tiff", dpi = 300, width = 8, height = 6, units = "in")
+
+```
+
+
+
+
+```{r}
+
+# Now make the volcano plot above interactive with plotly
+ggplotly(vplot)
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+
+
+### Visualización de datos de expresión génica diferencial: desensibilización 2 horas
+
+\
+
+
+```{r}
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=2, number=10, sort.by = "logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID")
+
+myTopHits.df
+
+gt(myTopHits.df)
+
+
+# adj.P.Val is your adjusted P value, also known as an FDR (if BH method was used for multiple testing correction)
+# B statistic is the log-odds that that gene is differentially expressed. If B = 1.5, then log odds is e^1.5, where e is euler's constant (approx. 2.718).  So, the odds of differential expression os about 4.8 to 1
+# t statistic is ratio of the logFC to the standard error (where the error has been moderated across all genes...because of Bayesian approach)
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+# in topTable function above, set 'number=40000' to capture all genes
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=2, number=40000, sort.by="logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID") %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens2h_vs_Allergy\\VolcanoPlot_data.tsv") 
+
+myTopHits.df_sign <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens2h_vs_Allergy\\VolcanoPlot_data_significant.tsv") 
+
+
+myTopHits.df_sign_large_effect <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05 & (logFC >= 1 | logFC <= -1)) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign_large_effect, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens2h_vs_Allergy\\VolcanoPlot_data_significant_largeeffect.tsv")
+
+
+# now plot
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC, text = paste("Symbol:", geneID)) +
+  geom_point(size=1) +
+  geom_hline(yintercept = -log10(0.05), linetype="longdash", colour="grey", linewidth=1) +
+  geom_vline(xintercept = 1, linetype="longdash", colour="#BE684D", linewidth=1) +
+  geom_vline(xintercept = -1, linetype="longdash", colour="#2C467A", linewidth=1) +
+  # annotate("rect", xmin = 0, xmax = 15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#BE684D") +
+  # annotate("rect", xmin = 0, xmax = -15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#2C467A") +
+  labs(title="Volcano plot",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+vplot
+
+
+
+```
+
+\
+
+```{r}
+
+myTopHits.df <- myTopHits.df %>% 
+  dplyr::mutate(change = as.factor(ifelse(adj.P.Val < 0.05 & logFC >= 1, "1.upregulated",
+                                          ifelse(adj.P.Val < 0.05 & logFC <= -1, "2.downregulated", "0.ns"))))
+
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC) +
+  geom_point(aes(color = change), size = 1) +
+  geom_text(data = subset(myTopHits.df, adj.P.Val < 0.05 & (logFC >= 1|logFC <= -1)), aes(label = geneID), vjust = 1, hjust = 1, size = 2) +
+  theme_bw() +
+  scale_color_manual(values = c("grey", "red", "blue")) +
+  labs(title="Volcano plot - Desensitization 2h",
+       caption=paste0("produced on ", Sys.time())) +
+  theme(legend.position = "none") 
+  
+
+vplot
+
+ggsave("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens2h_vs_Allergy\\volcano_plot.tiff", plot = vplot, 
+       device = "tiff", dpi = 300, width = 8, height = 6, units = "in")
+
+```
+
+
+
+
+```{r}
+
+# Now make the volcano plot above interactive with plotly
+ggplotly(vplot)
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+
+
+
+### Visualización de datos de expresión génica diferencial: desensibilización 6 horas
+
+\
+
+
+```{r}
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=3, number=10, sort.by = "logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID")
+
+myTopHits.df
+
+gt(myTopHits.df)
+
+
+# adj.P.Val is your adjusted P value, also known as an FDR (if BH method was used for multiple testing correction)
+# B statistic is the log-odds that that gene is differentially expressed. If B = 1.5, then log odds is e^1.5, where e is euler's constant (approx. 2.718).  So, the odds of differential expression os about 4.8 to 1
+# t statistic is ratio of the logFC to the standard error (where the error has been moderated across all genes...because of Bayesian approach)
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+# in topTable function above, set 'number=40000' to capture all genes
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=3, number=40000, sort.by="logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID") %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens6h_vs_Allergy\\VolcanoPlot_data.tsv") 
+
+myTopHits.df_sign <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens6h_vs_Allergy\\VolcanoPlot_data_significant.tsv") 
+
+
+myTopHits.df_sign_large_effect <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05 & (logFC >= 1 | logFC <= -1)) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign_large_effect, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens6h_vs_Allergy\\VolcanoPlot_data_significant_largeeffect.tsv")
+
+
+# now plot
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC, text = paste("Symbol:", geneID)) +
+  geom_point(size=1) +
+  geom_hline(yintercept = -log10(0.05), linetype="longdash", colour="grey", linewidth=1) +
+  geom_vline(xintercept = 1, linetype="longdash", colour="#BE684D", linewidth=1) +
+  geom_vline(xintercept = -1, linetype="longdash", colour="#2C467A", linewidth=1) +
+  # annotate("rect", xmin = 0, xmax = 15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#BE684D") +
+  # annotate("rect", xmin = 0, xmax = -15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#2C467A") +
+  labs(title="Volcano plot",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+vplot
+
+
+
+```
+
+\
+
+```{r}
+
+myTopHits.df <- myTopHits.df %>% 
+  dplyr::mutate(change = as.factor(ifelse(adj.P.Val < 0.05 & logFC >= 1, "1.upregulated",
+                                          ifelse(adj.P.Val < 0.05 & logFC <= -1, "2.downregulated", "0.ns"))))
+
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC) +
+  geom_point(aes(color = change), size = 1) +
+  geom_text(data = subset(myTopHits.df, adj.P.Val < 0.05 & (logFC >= 1|logFC <= -1)), aes(label = geneID), vjust = 1, hjust = 1, size = 2) +
+  theme_bw() +
+  scale_color_manual(values = c("grey", "red", "blue")) +
+  labs(title="Volcano plot - Desensitization 6h",
+       caption=paste0("produced on ", Sys.time())) +
+  theme(legend.position = "none") 
+  
+
+vplot
+
+ggsave("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens6h_vs_Allergy\\volcano_plot.tiff", plot = vplot, 
+       device = "tiff", dpi = 300, width = 8, height = 6, units = "in")
+
+```
+
+
+
+
+```{r}
+
+# Now make the volcano plot above interactive with plotly
+ggplotly(vplot)
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+
+
+
+### Visualización de datos de expresión génica diferencial: desensibilización 24 horas
+
+\
+
+
+```{r}
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=4, number=10, sort.by = "logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID")
+
+myTopHits.df
+
+gt(myTopHits.df)
+
+
+# adj.P.Val is your adjusted P value, also known as an FDR (if BH method was used for multiple testing correction)
+# B statistic is the log-odds that that gene is differentially expressed. If B = 1.5, then log odds is e^1.5, where e is euler's constant (approx. 2.718).  So, the odds of differential expression os about 4.8 to 1
+# t statistic is ratio of the logFC to the standard error (where the error has been moderated across all genes...because of Bayesian approach)
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+# in topTable function above, set 'number=40000' to capture all genes
+
+# TopTable to view DEGs
+myTopHits <- topTable(ebFit, adjust ="BH", coef=4, number=40000, sort.by="logFC")
+
+# convert to a tibble
+myTopHits.df <- myTopHits %>%
+  as_tibble(rownames = "geneID") %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens24h_vs_Allergy\\VolcanoPlot_data.tsv") 
+
+myTopHits.df_sign <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens24h_vs_Allergy\\VolcanoPlot_data_significant.tsv") 
+
+
+myTopHits.df_sign_large_effect <- myTopHits.df %>% 
+  filter(adj.P.Val < 0.05 & (logFC >= 1 | logFC <= -1)) %>% 
+  select(geneID, logFC, adj.P.Val) %>% 
+  dplyr::arrange(desc(logFC))
+
+
+
+write_tsv(myTopHits.df_sign_large_effect, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens24h_vs_Allergy\\VolcanoPlot_data_significant_largeeffect.tsv")
+
+
+# now plot
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC, text = paste("Symbol:", geneID)) +
+  geom_point(size=1) +
+  geom_hline(yintercept = -log10(0.05), linetype="longdash", colour="grey", linewidth=1) +
+  geom_vline(xintercept = 1, linetype="longdash", colour="#BE684D", linewidth=1) +
+  geom_vline(xintercept = -1, linetype="longdash", colour="#2C467A", linewidth=1) +
+  # annotate("rect", xmin = 0, xmax = 15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#BE684D") +
+  # annotate("rect", xmin = 0, xmax = -15, ymin = -log10(0.05), ymax = 5, alpha=.2, fill="#2C467A") +
+  labs(title="Volcano plot",
+       caption=paste0("produced on ", Sys.time())) +
+  theme_bw()
+
+vplot
+
+
+
+```
+
+\
+
+```{r}
+
+myTopHits.df <- myTopHits.df %>% 
+  dplyr::mutate(change = as.factor(ifelse(adj.P.Val < 0.05 & logFC >= 1, "1.upregulated",
+                                          ifelse(adj.P.Val < 0.05 & logFC <= -1, "2.downregulated", "0.ns"))))
+
+vplot <- ggplot(myTopHits.df) +
+  aes(y=-log10(adj.P.Val), x=logFC) +
+  geom_point(aes(color = change), size = 1) +
+  geom_text(data = subset(myTopHits.df, adj.P.Val < 0.05 & (logFC >= 1|logFC <= -1)), aes(label = geneID), vjust = 1, hjust = 1, size = 2) +
+  theme_bw() +
+  scale_color_manual(values = c("grey", "red", "blue")) +
+  labs(title="Volcano plot - Desensitization 24h",
+       caption=paste0("produced on ", Sys.time())) +
+  theme(legend.position = "none") 
+  
+
+vplot
+
+ggsave("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens24h_vs_Allergy\\volcano_plot.tiff", plot = vplot, 
+       device = "tiff", dpi = 300, width = 8, height = 6, units = "in")
+
+```
+
+
+
+
+```{r}
+
+# Now make the volcano plot above interactive with plotly
+ggplotly(vplot)
+
+```
+
+\
+
+
+---
+
+\
+
+
+## 1.5. Identificación de módulos de genes coordinados
+
+\
+
+
+### Carga de librerías
+
+\
+
+
+```{r}
+
+library(tidyverse)
+library(limma) #we only use limma in this script for the 'avearrays' function
+library(RColorBrewer) #need colors to make heatmaps
+library(gplots) #the heatmap2 function in this package is a primary tool for making heatmaps
+library(gameofthrones) #because...why not.  Install using 'devtools::install_github("aljrico/gameofthrones")'
+library(d3heatmap) # install from github with: devtools::install_github("talgalili/d3heatmap")
+
+
+# Choose your color pallette
+#Some useful examples: colorpanel(40, "darkblue", "yellow", "white"); heat.colors(75); cm.colors(75); rainbow(75); redgreen(75); library(RColorBrewer); rev(brewer.pal(9,"Blues")[-1]).
+myheatcolors1 <- bluered(75) #this is from the 'colorpanel' function in gplots (same package that heatmap.2 comes from)
+display.brewer.all()
+display.brewer.all(colorblindFriendly = TRUE)
+
+# lots of easy ways to assemble your own color palette, including:
+# 1). use 'colorRampPalette' function from the grDevices package
+myheatcolors2 <- colorRampPalette(colors=c("blue","white","red"))(100)
+myheatcolors2
+# 2). use rcolorbrewer to choose any palette by name and n colors from that palette
+myheatcolors3 <- brewer.pal(name="RdBu", n=11)
+myheatcolors3
+# 3). paste in your own hex codes using the Sip app (or other tools)
+myheatcolors3 <- c("#fed976", "#268f9c")
+myheatcolors3
+# 4). have some fun with outside color packages (e.g. GameOfThrones)
+got_palette <- got(75, option = "Arya")
+got_palette
+
+```
+
+\
+
+---
+
+\
+
+
+
+
+### Datos de expresión de genes con expresión génica diferencial
+
+
+\
+
+
+```{r}
+
+# decideTests to pull out the DEGs and make Venn Diagram
+results_lfc0 <- decideTests(ebFit, method="separate", adjust.method="BH", p.value=0.05, lfc=1)
+
+# take a look at what the results of decideTests looks like
+head(results_lfc0)
+summary(results_lfc0)
+vennDiagram(results_lfc0, include="down")
+vennDiagram(results_lfc0, include="both")
+vennDiagram(results_lfc0, include="up")
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+
+### Clusters de genes expresados diferencialmente: alergia
+
+\
+
+
+```{r}
+
+# retrieve expression data for your DEGs
+head(v.DEGList.filtered.norm$E)
+colnames(v.DEGList.filtered.norm$E) <- sampleLabels
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,1] !=0, c("A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4")]
+head(diffGenes)
+dim(diffGenes)
+#convert your DEGs to a dataframe using as_tibble
+diffGenes.df <- as_tibble(diffGenes, rownames = "geneID")
+
+diffGenes.df
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+# Cluster DEGs
+#begin by clustering the genes (rows) in each set of differentially expressed genes
+# we use the 'cor' function and the pearson method for finding all pairwise correlations of genes
+# '1-cor' converts this to a 0-2 scale for each of these correlations, which can then be used to calculate a distance matrix using 'as.dist'
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustRows
+
+plot(clustRows)
+
+#now cluster your samples (columns)
+#we may not acutally use this clustering result, but it's good to have just in case
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+#note: we use Spearman, instead of Pearson, for clustering samples because it gives equal weight to highly vs lowly expressed transcripts or genes
+
+clustColumns
+plot(clustColumns)
+
+
+#Cut the resulting tree and create color vector for clusters.  
+#Vary the cut height (h =) to give more or fewer clusters, or use force k= number of clusters
+#we'll look at these clusters in more detail later
+module.assign <- cutree(clustRows, k=2)
+module.assign
+
+#now assign a color to each module (makes it easy to identify and manipulate)
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Allergy_vs_Naif\\heatmap.tiff",
+     res = 1000, width = 8, height = 6, units = "in")
+
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#what do the colors represent in this heatmap?
+#what happens when you change scale='none'
+
+dev.off()
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+
+# View modules of co-regulated genes
+# view your color assignments for the different clusters
+names(module.color) <- names(module.assign) 
+
+module.assign.df <- as_tibble(as.list(module.assign))
+module.assign.pivot <- pivot_longer(module.assign.df, # dataframe to be pivoted
+                          cols = everything(), # column names to be stored as a SINGLE variable
+                          names_to = "geneID", # name of that new variable (column)
+                          values_to = "module") # name of new variable (column) storing all the values (data)
+
+module.assign.pivot <- module.assign.pivot %>%
+  mutate(moduleColor = case_when(
+    module == 1 ~ "#FF9900",
+    module == 2 ~ "#FF0099"))
+
+module.assign.pivot
+
+
+ggplot(module.assign.pivot) +
+  aes(module) +
+  geom_bar(aes(fill=moduleColor)) +
+  theme_bw()
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+#Modulo 2
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+
+```
+
+
+
+
+
+\
+
+```{r}
+
+#Modulo 1: upregulados con la alergia 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Allergy_vs_Naif\\module_upregulated.tsv")
+
+```
+
+\
+
+
+```{r}
+
+#Modulo 2: downregulados con la alergia 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Allergy_vs_Naif\\module_downregulated.tsv")
+
+```
+
+
+
+
+
+
+
+
+
+
+\
+
+---
+
+\
+
+
+
+### Clusters de genes expresados diferencialmente: desensibilización 2 horas
+
+\
+
+
+```{r}
+
+# retrieve expression data for your DEGs
+head(v.DEGList.filtered.norm$E)
+colnames(v.DEGList.filtered.norm$E) <- sampleLabels
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,2] !=0, c("B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4")]
+head(diffGenes)
+dim(diffGenes)
+#convert your DEGs to a dataframe using as_tibble
+diffGenes.df <- as_tibble(diffGenes, rownames = "geneID")
+
+diffGenes.df
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+# Cluster DEGs
+#begin by clustering the genes (rows) in each set of differentially expressed genes
+# we use the 'cor' function and the pearson method for finding all pairwise correlations of genes
+# '1-cor' converts this to a 0-2 scale for each of these correlations, which can then be used to calculate a distance matrix using 'as.dist'
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustRows
+
+plot(clustRows)
+
+#now cluster your samples (columns)
+#we may not acutally use this clustering result, but it's good to have just in case
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+#note: we use Spearman, instead of Pearson, for clustering samples because it gives equal weight to highly vs lowly expressed transcripts or genes
+
+clustColumns
+plot(clustColumns)
+
+
+#Cut the resulting tree and create color vector for clusters.  
+#Vary the cut height (h =) to give more or fewer clusters, or use force k= number of clusters
+#we'll look at these clusters in more detail later
+module.assign <- cutree(clustRows, k=2)
+module.assign
+
+#now assign a color to each module (makes it easy to identify and manipulate)
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+```
+
+\
+
+
+---
+
+\
+
+
+```{r}
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens2h_vs_Allergy\\heatmap.tiff",
+     res = 1000, width = 8, height = 6, units = "in")
+
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#what do the colors represent in this heatmap?
+#what happens when you change scale='none'
+
+dev.off()
+
+
+```
+
+\
+
+---
+
+\
+
+
+
+```{r}
+
+
+# View modules of co-regulated genes
+# view your color assignments for the different clusters
+names(module.color) <- names(module.assign) 
+
+module.assign.df <- as_tibble(as.list(module.assign))
+module.assign.pivot <- pivot_longer(module.assign.df, # dataframe to be pivoted
+                          cols = everything(), # column names to be stored as a SINGLE variable
+                          names_to = "geneID", # name of that new variable (column)
+                          values_to = "module") # name of new variable (column) storing all the values (data)
+
+module.assign.pivot <- module.assign.pivot %>%
+  mutate(moduleColor = case_when(
+    module == 1 ~ "#FF9900",
+    module == 2 ~ "#FF0099"))
+
+module.assign.pivot
+
+
+ggplot(module.assign.pivot) +
+  aes(module) +
+  geom_bar(aes(fill=moduleColor)) +
+  theme_bw()
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+#Modulo 2
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+
+```
+
+
+
+
+
+\
+
+```{r}
+
+#Modulo 1: upregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens2h_vs_Allergy\\module_upregulated.tsv")
+
+```
+
+\
+
+
+```{r}
+
+#Modulo 2: downregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens2h_vs_Allergy\\module_downregulated.tsv")
+
+```
+
+
+
+\
+
+---
+
+\
+
+
+
+### Clusters de genes expresados diferencialmente: desensibilización 6 horas
+
+\
+
+
+```{r}
+
+# retrieve expression data for your DEGs
+head(v.DEGList.filtered.norm$E)
+colnames(v.DEGList.filtered.norm$E) <- sampleLabels
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,3] !=0, c("B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4")]
+head(diffGenes)
+dim(diffGenes)
+#convert your DEGs to a dataframe using as_tibble
+diffGenes.df <- as_tibble(diffGenes, rownames = "geneID")
+
+diffGenes.df
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+# Cluster DEGs
+#begin by clustering the genes (rows) in each set of differentially expressed genes
+# we use the 'cor' function and the pearson method for finding all pairwise correlations of genes
+# '1-cor' converts this to a 0-2 scale for each of these correlations, which can then be used to calculate a distance matrix using 'as.dist'
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustRows
+
+plot(clustRows)
+
+#now cluster your samples (columns)
+#we may not acutally use this clustering result, but it's good to have just in case
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+#note: we use Spearman, instead of Pearson, for clustering samples because it gives equal weight to highly vs lowly expressed transcripts or genes
+
+clustColumns
+plot(clustColumns)
+
+
+#Cut the resulting tree and create color vector for clusters.  
+#Vary the cut height (h =) to give more or fewer clusters, or use force k= number of clusters
+#we'll look at these clusters in more detail later
+module.assign <- cutree(clustRows, k=2)
+module.assign
+
+#now assign a color to each module (makes it easy to identify and manipulate)
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens6h_vs_Allergy\\heatmap.tiff",
+     res = 1000, width = 8, height = 6, units = "in")
+
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#what do the colors represent in this heatmap?
+#what happens when you change scale='none'
+
+dev.off()
+
+
+```
+
+
+```{r}
+
+
+# View modules of co-regulated genes
+# view your color assignments for the different clusters
+names(module.color) <- names(module.assign) 
+
+module.assign.df <- as_tibble(as.list(module.assign))
+module.assign.pivot <- pivot_longer(module.assign.df, # dataframe to be pivoted
+                          cols = everything(), # column names to be stored as a SINGLE variable
+                          names_to = "geneID", # name of that new variable (column)
+                          values_to = "module") # name of new variable (column) storing all the values (data)
+
+module.assign.pivot <- module.assign.pivot %>%
+  mutate(moduleColor = case_when(
+    module == 1 ~ "#FF9900",
+    module == 2 ~ "#FF0099"))
+
+module.assign.pivot
+
+
+ggplot(module.assign.pivot) +
+  aes(module) +
+  geom_bar(aes(fill=moduleColor)) +
+  theme_bw()
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+#Modulo 2
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+
+```
+
+
+
+
+
+\
+
+```{r}
+
+#Modulo 1: downregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens6h_vs_Allergy\\module_downregulated.tsv")
+
+```
+
+\
+
+
+```{r}
+
+#Modulo 2: upregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens6h_vs_Allergy\\module_upregulated.tsv")
+
+```
+
+\
+
+---
+
+\
+
+
+
+### Clusters de genes expresados diferencialmente: desensibilización 24 horas
+
+\
+
+
+```{r}
+
+# retrieve expression data for your DEGs
+head(v.DEGList.filtered.norm$E)
+colnames(v.DEGList.filtered.norm$E) <- sampleLabels
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,4] !=0, c("B1", "B2", "B3", "B4", "E1", "E2", "E3", "E4")]
+head(diffGenes)
+dim(diffGenes)
+#convert your DEGs to a dataframe using as_tibble
+diffGenes.df <- as_tibble(diffGenes, rownames = "geneID")
+
+diffGenes.df
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+# Cluster DEGs
+#begin by clustering the genes (rows) in each set of differentially expressed genes
+# we use the 'cor' function and the pearson method for finding all pairwise correlations of genes
+# '1-cor' converts this to a 0-2 scale for each of these correlations, which can then be used to calculate a distance matrix using 'as.dist'
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustRows
+
+plot(clustRows)
+
+#now cluster your samples (columns)
+#we may not acutally use this clustering result, but it's good to have just in case
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+#note: we use Spearman, instead of Pearson, for clustering samples because it gives equal weight to highly vs lowly expressed transcripts or genes
+
+clustColumns
+plot(clustColumns)
+
+
+#Cut the resulting tree and create color vector for clusters.  
+#Vary the cut height (h =) to give more or fewer clusters, or use force k= number of clusters
+#we'll look at these clusters in more detail later
+module.assign <- cutree(clustRows, k=2)
+module.assign
+
+#now assign a color to each module (makes it easy to identify and manipulate)
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+```{r}
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens24h_vs_Allergy\\heatmap.tiff",
+     res = 1000, width = 8, height = 6, units = "in")
+
+
+#plot the hclust results as a heatmap
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          # labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#what do the colors represent in this heatmap?
+#what happens when you change scale='none'
+
+dev.off()
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+
+# View modules of co-regulated genes
+# view your color assignments for the different clusters
+names(module.color) <- names(module.assign) 
+
+module.assign.df <- as_tibble(as.list(module.assign))
+module.assign.pivot <- pivot_longer(module.assign.df, # dataframe to be pivoted
+                          cols = everything(), # column names to be stored as a SINGLE variable
+                          names_to = "geneID", # name of that new variable (column)
+                          values_to = "module") # name of new variable (column) storing all the values (data)
+
+module.assign.pivot <- module.assign.pivot %>%
+  mutate(moduleColor = case_when(
+    module == 1 ~ "#FF9900",
+    module == 2 ~ "#FF0099"))
+
+module.assign.pivot
+
+
+ggplot(module.assign.pivot) +
+  aes(module) +
+  geom_bar(aes(fill=moduleColor)) +
+  theme_bw()
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+#Modulo 2
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+
+
+```
+
+
+
+
+
+\
+
+```{r}
+
+#Modulo 1: downregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens24h_vs_Allergy\\module_downregulated.tsv")
+
+```
+
+\
+
+
+```{r}
+
+#Modulo 2: upregulados con la desensibilizacion 
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+hrsub
+hrsub$labels
+hrsub$order
+
+# Export modules for downstream analysis
+#prints out genes in the order you see them in the cluster
+moduleSymbols <- tibble(geneID = rev(hrsub$labels[hrsub$order]))
+moduleSymbols
+
+moduleData <- diffGenes[moduleSymbols$geneID,]
+moduleData.df <- as_tibble(moduleData, rownames = "geneSymbol")
+write_tsv(moduleData.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Heatmap data\\Desens24h_vs_Allergy\\module_upregulated.tsv")
+
+```
+
+
+
+
+
+\
+
+
+---
+
+\
+
+
+## 1.6. Análisis de enriquecimiento funcional
+
+\
+
+### Carga de librerías
+
+\
+
+```{r}
+
+library(tidyverse)
+library(limma)
+library(gplots) #for heatmaps
+library(DT) #interactive and searchable tables of our GSEA results
+library(GSEABase) #functions and methods for Gene Set Enrichment Analysis
+library(Biobase) #base functions for bioconductor; required by GSEABase
+library(GSVA) #Gene Set Variation Analysis, a non-parametric and unsupervised method for estimating variation of gene set enrichment across samples.
+library(gprofiler2) #tools for accessing the GO enrichment results using g:Profiler web resources
+library(clusterProfiler) # provides a suite of tools for functional enrichment analysis
+library(msigdbr) # access to msigdb collections directly within R
+library(enrichplot) # great for making the standard GSEA enrichment plots
+
+```
+
+
+
+
+\
+
+---
+
+\
+
+
+
+### Gene enrichment analysis: alergia
+
+\
+
+
+```{r}
+
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,1] !=0, c("A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4")]
+head(diffGenes)
+
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+module.assign <- cutree(clustRows, k=2)
+module.assign
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+# now repeat the above steps using only genes from a single module from the step 6 script, by using `rownames(myModule)`
+# what is value in breaking up DEGs into modules for functional enrichment analysis?
+
+
+#Modulo 1: upregulados en alergia
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res1 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res1, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res1, interactive = FALSE, capped = TRUE)
+
+mygostplot
+
+
+```
+
+\
+
+---
+
+\
+
+### Limpieza de la redundancia en los términos GO: genes upregulados
+
+\
+
+
+```{r}
+library(clusterProfiler)
+library(openxlsx)
+
+#Genes upregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_upregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_upregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_upregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_upregulated_simplified.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+#Genes upregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_upregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_upregulated_simplified.tsv")
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_upregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_upregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes upregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_upregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_upregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_upregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_upregulated_simplified.xlsx")
+
+```
+
+\
+
+---
+
+\
+
+
+### Limpieza de la redundancia en los términos GO: genes downregulados
+
+\
+
+
+```{r}
+
+#Modulo 2: downregulados en alergia
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res2 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res2, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res2, interactive = FALSE, capped = TRUE)
+
+mygostplot
+```
+
+
+
+```{r}
+
+
+library(clusterProfiler)
+
+#Genes downregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+
+
+
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_downregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_downregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_downregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOBP_downregulated_simplified.xlsx")
+
+
+
+```
+
+
+```{r}
+
+#Genes downregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_downregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_downregulated_simplified.tsv")
+
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_downregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOCC_downregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes downregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_downregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_downregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_downregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Allergy_vs_Naif\\GOMF_downregulated_simplified.xlsx")
+
+```
+
+\
+
+
+---
+
+\
+
+
+
+
+### Gene enrichment analysis: desensibilizacion 2h
+
+\
+
+
+```{r}
+
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,2] !=0, c("B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4" )]
+head(diffGenes)
+
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+module.assign <- cutree(clustRows, k=2)
+module.assign
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+# now repeat the above steps using only genes from a single module from the step 6 script, by using `rownames(myModule)`
+# what is value in breaking up DEGs into modules for functional enrichment analysis?
+
+
+#Modulo 1: upregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res1 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res1, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res1, interactive = FALSE, capped = TRUE)
+
+mygostplot
+
+
+```
+
+\
+
+---
+
+\
+
+### Limpieza de la redundancia en los términos GO: genes upregulados
+
+\
+
+
+```{r}
+library(clusterProfiler)
+
+#Genes upregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+
+
+df <- as.data.frame(ego_bp_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df[1:20, ], aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+
+
+
+df <- as.data.frame(ego_bp_simplified_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df, aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+
+df <- as.data.frame(ego_bp_simplified2_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df, aes(x = log2(fold_enrichment), y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "Desensitization 2h (upregulated functions)",
+       x = "Log2 Fold Enrichment",
+       y = "GO Term")
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GO_BP_upRegulated_bubble_plot.tiff", 2000, 2000)
+
+ggplot(df, aes(x = log2(fold_enrichment), y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw(base_size = 45) +
+  theme(legend.key.size = unit(1.5, "cm")) + 
+  labs(title = "GO BP - Desensitization 2h (upregulated functions)",
+       x = "Log2 Fold Enrichment",
+       y = "") +
+  scale_size(range = c(5, 20),
+             breaks = c(2, 5, 10),
+             labels = c("2", "5", "10"))
+
+dev.off()
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_upregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_upregulated_simplified.tsv")
+
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_upregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_upregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes upregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_upregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_upregulated_simplified.tsv")
+
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_upregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_upregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes upregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_upregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_upregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_upregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_upregulated_simplified.xlsx")
+
+
+```
+
+\
+
+---
+
+\
+
+
+### Limpieza de la redundancia en los términos GO: genes downregulados
+
+\
+
+
+```{r}
+
+#Modulo 2: downregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res2 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res2, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res2, interactive = FALSE, capped = TRUE)
+
+mygostplot
+```
+
+
+
+```{r}
+
+
+library(clusterProfiler)
+
+#Genes downregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 5,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_downregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_downregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_downregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOBP_downregulated_simplified.xlsx")
+
+
+```
+
+
+```{r}
+
+#Genes downregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_downregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_downregulated_simplified.tsv")
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_downregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOCC_downregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes downregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_downregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_downregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_downregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens2h_vs_Allergy\\GOMF_downregulated_simplified.xlsx")
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+
+### Gene enrichment analysis: desensibilizacion 6h
+
+\
+
+
+```{r}
+
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,3] !=0, c("B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4" )]
+head(diffGenes)
+
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+module.assign <- cutree(clustRows, k=2)
+module.assign
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+# now repeat the above steps using only genes from a single module from the step 6 script, by using `rownames(myModule)`
+# what is value in breaking up DEGs into modules for functional enrichment analysis?
+
+
+#Modulo 2: upregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res1 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res1, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res1, interactive = FALSE, capped = TRUE)
+
+mygostplot
+
+
+```
+
+\
+
+---
+
+\
+
+### Limpieza de la redundancia en los términos GO: genes upregulados
+
+\
+
+
+```{r}
+library(clusterProfiler)
+
+#Genes upregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_upregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_upregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_upregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_upregulated_simplified.xlsx")
+
+
+```
+
+
+```{r}
+
+#Genes upregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_upregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_upregulated_simplified.tsv")
+
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_upregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_upregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes upregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_upregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_upregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_upregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_upregulated_simplified.xlsx")
+
+```
+
+\
+
+---
+
+\
+
+
+### Limpieza de la redundancia en los términos GO: genes downregulados
+
+\
+
+
+```{r}
+
+#Modulo 1: downregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res2 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res2, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res2, interactive = FALSE, capped = TRUE)
+
+mygostplot
+```
+
+
+
+```{r}
+
+
+library(clusterProfiler)
+
+#Genes downregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_downregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_downregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_downregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOBP_downregulated_simplified.xlsx")
+
+
+
+```
+
+
+```{r}
+
+#Genes downregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_downregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_downregulated_simplified.tsv")
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_downregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOCC_downregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes downregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_downregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_downregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_downregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens6h_vs_Allergy\\GOMF_downregulated_simplified.xlsx")
+
+```
+
+
+\
+
+---
+
+\
+
+
+### Gene enrichment analysis: desensibilizacion 24h
+
+\
+
+
+```{r}
+
+
+diffGenes <- v.DEGList.filtered.norm$E[results_lfc0[,4] !=0, c("B1", "B2", "B3", "B4", "E1", "E2", "E3", "E4" )]
+head(diffGenes)
+
+clustRows <- hclust(as.dist(1-cor(t(diffGenes), method="pearson")), method="complete") 
+clustColumns <- hclust(as.dist(1-cor(diffGenes, method="spearman")), method="complete") #cluster columns by spearman correlation
+module.assign <- cutree(clustRows, k=2)
+module.assign
+module.color <- rainbow(length(unique(module.assign)), start=0.1, end=0.9) 
+module.color <- module.color[as.vector(module.assign)] 
+
+module.color
+
+heatmap.2(diffGenes, 
+          Rowv=as.dendrogram(clustRows), 
+          Colv=as.dendrogram(clustColumns),
+          RowSideColors=module.color,
+          col=myheatcolors1, scale='row', 
+          #labRow=NA,
+          density.info="none", trace="none",  
+          cexRow=0.4, cexCol=1, margins=c(3,10)) 
+
+#Modulo 1
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+hrsub <- hclust(as.dist(1-cor(t(myModule), method="pearson")), method="complete")
+
+# Create heatmap for chosen sub-cluster.
+heatmap.2(myModule,
+          Rowv=as.dendrogram(hrsub),
+          Colv=NA,
+          labRow = NA,
+          col=myheatcolors1, scale="row",
+          density.info="none", trace="none",
+          RowSideColors=module.color[module.assign%in%modulePick], margins=c(8,20))
+
+# now repeat the above steps using only genes from a single module from the step 6 script, by using `rownames(myModule)`
+# what is value in breaking up DEGs into modules for functional enrichment analysis?
+
+
+#Modulo 2: upregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 2 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res1 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res1, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res1, interactive = FALSE, capped = TRUE)
+
+mygostplot
+
+
+```
+
+\
+
+---
+
+\
+
+### Limpieza de la redundancia en los términos GO: genes upregulados
+
+\
+
+
+```{r}
+library(clusterProfiler)
+
+#Genes upregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_upregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_upregulated_simplified.tsv")
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_upregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_upregulated_simplified.xlsx")
+
+
+```
+
+
+```{r}
+
+#Genes upregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_upregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_upregulated_simplified.tsv")
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_upregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_upregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes upregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_upregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_upregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_upregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_upregulated_simplified.xlsx")
+
+```
+
+\
+
+---
+
+\
+
+
+### Limpieza de la redundancia en los términos GO: genes downregulados
+
+\
+
+
+```{r}
+
+#Modulo 1: downregulados en la desensibilizacion
+
+#choose a cluster(s) of interest by selecting the corresponding number based on the previous graph
+modulePick <- 1 #use 'c()' to grab more than one cluster from the heatmap.  e.g., c(1,2)
+#now we pull out the genes from this module using a fancy subsetting operation on a named vector
+myModule <- diffGenes[names(module.assign[module.assign %in% modulePick]),]
+
+# use the 'gost' function from the gprofiler2 package to run GO enrichment analysis
+gost.res2 <- gost(rownames(myModule), organism = "hsapiens", correction_method = "fdr")
+
+# produce an interactive manhattan plot of enriched GO terms
+gostplot(gost.res2, interactive = TRUE, capped = TRUE)
+
+#set interactive=FALSE to get plot for publications
+mygostplot <- gostplot(gost.res2, interactive = FALSE, capped = TRUE)
+
+mygostplot
+```
+
+
+
+```{r}
+
+
+library(clusterProfiler)
+
+#Genes downregulados: BP
+
+ego_bp <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", 
+                   pvalueCutoff = 0.1, minGSSize = 10)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+df <- as.data.frame(ego_bp_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df[1:20, ], aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+
+
+df <- as.data.frame(ego_bp_simplified_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+ggplot(df, aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+write_tsv(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_downregulated.tsv")
+write_tsv(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_downregulated_simplified.tsv")
+
+
+write.xlsx(ego_bp_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_downregulated.xlsx")
+write.xlsx(ego_bp_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOBP_downregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes downregulados: CC
+
+ego_cc <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL",
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+
+
+df <- as.data.frame(ego_cc_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df[1:20, ], aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+write_tsv(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_downregulated.tsv")
+write_tsv(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_downregulated_simplified.tsv")
+
+write.xlsx(ego_cc_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_downregulated.xlsx")
+write.xlsx(ego_cc_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOCC_downregulated_simplified.xlsx")
+
+```
+
+
+```{r}
+
+#Genes downregulados: MF
+
+ego_mf <- enrichGO(gene = rownames(myModule), "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL",
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+
+df <- as.data.frame(ego_mf_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+
+ggplot(df[1:20, ], aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+
+
+
+df <- as.data.frame(ego_mf_simplified_result)
+df <- df %>% 
+  mutate(
+    gene_count = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[1])),
+    gene_total = sapply(strsplit(GeneRatio, "/"), function(x) as.numeric(x[2])),
+    bg_count   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[1])),
+    bg_total   = sapply(strsplit(BgRatio, "/"), function(x) as.numeric(x[2])),
+    fold_enrichment = (gene_count / gene_total) / (bg_count / bg_total)
+  ) %>% 
+  arrange(desc(fold_enrichment)) %>% 
+  mutate(Description = factor(Description, levels = rev(Description)))
+
+ggplot(df, aes(x = fold_enrichment, y = Description)) +
+  geom_point(aes(size = Count, color = p.adjust)) +
+  scale_color_gradient(low = "red", high = "blue") +
+  theme_bw() +
+  labs(title = "GO Enrichment (Fold Enrichment)",
+       x = "Fold Enrichment",
+       y = "GO Term")
+
+
+
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+write_tsv(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_downregulated.tsv")
+write_tsv(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_downregulated_simplified.tsv")
+
+write.xlsx(ego_mf_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_downregulated.xlsx")
+write.xlsx(ego_mf_simplified2_result, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\Gene Ontology\\Desens24h_vs_Allergy\\GOMF_downregulated_simplified.xlsx")
+
+```
+
+
+\
+
+---
+
+\
+
+
+## 1.7. Gene enrichment por GSEA
+
+\
+
+### GSEA competitivo: acceso a la base de datos de genes anotados
+
+\
+
+
+```{r}
+
+# there are a few ways to get msigDB collections into R
+# option1: download directly from msigdb and load from your computer
+# can use the 'read.gmt' function from clusterProfiler package to create a dataframe,
+# alternatively, you can read in using 'getGmt' function from GSEABase package if you need a GeneSetCollection object
+# C2CP <- read.gmt("/Users/danielbeiting/Dropbox/MSigDB/c2.cp.v2023.2.Hs.symbols.gmt")
+
+# option2: use the msigdb package to access up-to-date collections
+# this option has the additional advantage of providing access to species-specific collections
+# are also retrieved as tibbles
+msigdbr_species()
+hs_gsea <- msigdbr(species = "Homo sapiens") #gets all collections/signatures with human gene IDs
+#take a look at the categories and subcategories of signatures available to you
+hs_gsea %>%
+  dplyr::distinct(gs_collection, gs_subcollection) %>%
+  dplyr::arrange(gs_collection, gs_subcollection)
+
+# choose a specific msigdb collection/subcollection
+# since msigdbr returns a tibble, we'll use dplyr to do a bit of wrangling
+
+hs_gsea_h <- msigdbr(species = "Homo sapiens", # change depending on species your data came from
+                      category = "H") %>% # choose your msigdb collection of interest, hallmark gene sets
+  dplyr::select(gs_name, gene_symbol) #just get the columns corresponding to signature name and gene symbols of genes in each signature
+
+hs_gsea_c2 <- msigdbr(species = "Homo sapiens", # change depending on species your data came from
+                      category = "C2") %>% # choose your msigdb collection of interest, curated gene sets
+  dplyr::select(gs_name, gene_symbol) #just get the columns corresponding to signature name and gene symbols of genes in each signature
+
+
+hs_gsea_c3 <- msigdbr(species = "Homo sapiens", # change depending on species your data came from
+                      category = "C3") %>% # choose your msigdb collection of interest, regulatory target gene sets
+  dplyr::select(gs_name, gene_symbol) #just get the columns corresponding to signature name and gene symbols of genes in each signature
+
+hs_gsea_c5 <- msigdbr(species = "Homo sapiens", # change depending on species your data came from
+                      category = "C5") %>% # choose your msigdb collection of interest, GO gene sets
+  dplyr::select(gs_name, gene_symbol) #just get the columns corresponding to signature name and gene symbols of genes in each signature
+
+hs_gsea_c7 <- msigdbr(species = "Homo sapiens", # change depending on species your data came from
+                      category = "C7") %>% # choose your msigdb collection of interest, immunologic signature gene sets
+  dplyr::select(gs_name, gene_symbol) #just get the columns corresponding to signature name and gene symbols of genes in each signature
+
+# Now that you have your msigdb collections ready, prepare your data
+
+```
+
+\
+
+
+---
+
+\
+
+
+### GSEA competitivo: alergia
+
+\
+
+
+```{r}
+
+mydata.df <- log2.cpm.filtered.norm.df %>%
+  mutate(Naive.AVG = (A1 + A2 + A3 + A4)/4,
+         Allergic.AVG = (B1 + B2 + B3 + B4)/4,
+         #now make columns comparing each of the averages above that you're interested in
+         LogFC = (Allergic.AVG - Naive.AVG)) 
+
+#now look at this modified data table
+mydata.df
+
+```
+
+\
+
+
+```{r}
+
+#Colección H
+
+
+### GSEA competitivo con la colección de genes H
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_h, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_H.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_H.xlsx")
+
+
+
+```
+
+
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C2
+
+
+### GSEA competitivo con la colección de genes C2
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c2, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C2.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C2.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C3
+
+
+### GSEA competitivo con la colección de genes C3
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c3, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C3.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C3.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+# 
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+# 
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+# 
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C5
+
+
+### GSEA competitivo con la colección de genes C5
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c5, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C5.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C5.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C7
+
+
+### GSEA competitivo con la colección de genes C7
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c7, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C7.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Allergy_vs_Naif\\GSEA_C7.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+
+
+
+\
+
+
+---
+
+\
+
+
+### GSEA competitivo: desensibilizacion 2 horas
+
+\
+
+
+```{r}
+
+mydata.df <- log2.cpm.filtered.norm.df %>%
+  mutate(Allergic.AVG = (B1 + B2 + B3 + B4)/4,
+         Desens2h.AVG = (C1 + C2 + C3 + C4)/4,
+         #now make columns comparing each of the averages above that you're interested in
+         LogFC = (Desens2h.AVG - Allergic.AVG)) 
+
+#now look at this modified data table
+mydata.df
+
+```
+
+\
+
+
+```{r}
+
+#Colección H
+
+
+### GSEA competitivo con la colección de genes H
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_h, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_H.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_H.xlsx")
+
+
+
+```
+
+
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 2h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+```{r}
+
+#GSEA plots selected
+
+# create enrichment plots using the enrichplot package
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot_H.tiff",
+     width = 1500, height = 1000)
+
+gseaplot2(myGSEA.res,
+          base_size = 30,
+          geneSetID = c("HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+                        "HALLMARK_INFLAMMATORY_RESPONSE",
+                        "HALLMARK_IL2_STAT5_SIGNALING",
+                        "HALLMARK_P53_PATHWAY"), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+dev.off()
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C2
+
+
+### GSEA competitivo con la colección de genes C2
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c2, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C2.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C2.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 2h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C3
+
+
+### GSEA competitivo con la colección de genes C3
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c3, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C3.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C3.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 2h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+
+
+```{r}
+
+#GSEA plots selected C3
+
+# create enrichment plots using the enrichplot package
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot_C3.tiff",
+     width = 1500, height = 1000)
+
+gseaplot2(myGSEA.res,
+          base_size = 30,
+          geneSetID = c("NGFIC_01",
+                        "NFKB_C",
+                        "EGR2_01",
+                        "AREB6_01"), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+dev.off()
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot_C3_2.tiff",
+     width = 1500, height = 1000)
+
+gseaplot2(myGSEA.res,
+          base_size = 30,
+          geneSetID = c("NFKB_C",
+                        "EGR2_01",
+                        "BACH2_01"), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+dev.off()
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C5
+
+
+### GSEA competitivo con la colección de genes C5
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c5, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C5.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C5.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 2h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+```{r}
+
+
+### Selección de GSEA plots
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot3.tiff",
+     width = 1500, height = 1000)
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = "GOBP_REGULATION_OF_T_CELL_ACTIVATION", #can choose multiple signatures to overlay in this plot,
+          base_size = 30,
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          title = myGSEA.res$Description[19]
+          ) #can also turn off this title
+
+dev.off()
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot4.tiff",
+      width = 1500, height = 1000)
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = "GOBP_POSITIVE_REGULATION_OF_LEUKOCYTE_CELL_CELL_ADHESION", #can choose multiple signatures to overlay in this plot,
+          base_size = 30,
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          title = myGSEA.res$Description[45]
+          ) #can also turn off this title
+
+dev.off()
+
+```
+
+
+```{r}
+
+#GSEA plots selected C5
+
+# create enrichment plots using the enrichplot package
+
+tiff("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_plot_C5.tiff",
+     width = 1500, height = 1000)
+
+gseaplot2(myGSEA.res,
+          base_size = 30,
+          geneSetID = c("GOMF_CHEMOKINE_RECEPTOR_BINDING",
+                        "GOBP_REGULATION_OF_T_CELL_ACTIVATION",
+                        "GOBP_POSITIVE_REGULATION_OF_LEUKOCYTE_CELL_CELL_ADHESION"), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+dev.off()
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C7
+
+
+### GSEA competitivo con la colección de genes C7
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c7, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C7.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens2h_vs_Allergic\\GSEA_C7.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Allergy',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+\
+
+
+---
+
+\
+
+
+### GSEA competitivo: desensibilizacion 6 horas
+
+\
+
+
+```{r}
+
+mydata.df <- log2.cpm.filtered.norm.df %>%
+  mutate(Allergic.AVG = (B1 + B2 + B3 + B4)/4,
+         Desens6h.AVG = (D1 + D2 + D3 + D4)/4,
+         #now make columns comparing each of the averages above that you're interested in
+         LogFC = (Desens6h.AVG - Allergic.AVG)) 
+
+#now look at this modified data table
+mydata.df
+
+```
+
+\
+
+
+```{r}
+
+#Colección H
+
+
+### GSEA competitivo con la colección de genes H
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_h, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_H.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_H.xlsx")
+
+
+
+```
+
+
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 6h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C2
+
+
+### GSEA competitivo con la colección de genes C2
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c2, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C2.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C2.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 6h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C3
+
+
+### GSEA competitivo con la colección de genes C3
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c3, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C3.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C3.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 6h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+# 
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C5
+
+
+### GSEA competitivo con la colección de genes C5
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c5, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C5.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C5.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 6h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C7
+
+
+### GSEA competitivo con la colección de genes C7
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c7, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C7.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens6h_vs_Allergic\\GSEA_C7.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 6h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+
+---
+
+\
+
+
+### GSEA competitivo: desensibilizacion 24 horas
+
+\
+
+
+```{r}
+
+mydata.df <- log2.cpm.filtered.norm.df %>%
+  mutate(Allergic.AVG = (B1 + B2 + B3 + B4)/4,
+         Desens24h.AVG = (E1 + E2 + E3 + E4)/4,
+         #now make columns comparing each of the averages above that you're interested in
+         LogFC = (Desens24h.AVG - Allergic.AVG)) 
+
+#now look at this modified data table
+mydata.df
+
+```
+
+\
+
+
+```{r}
+
+#Colección H
+
+
+### GSEA competitivo con la colección de genes H
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_h, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_H.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_H.xlsx")
+
+
+
+```
+
+
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 24h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# 
+# # create enrichment plots using the enrichplot package
+# gseaplot2(myGSEA.res,
+#           geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+#           pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+#           #title = myGSEA.res$Description[14]
+#           ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C2
+
+
+### GSEA competitivo con la colección de genes C2
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c2, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C2.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C2.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 24h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C3
+
+
+### GSEA competitivo con la colección de genes C3
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c3, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C3.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C3.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 24h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C5
+
+
+### GSEA competitivo con la colección de genes C5
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c5, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C5.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C5.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 24h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+```{r}
+
+### GSEA plots seleccionados
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = "GOBP_ACTIVATED_T_CELL_PROLIFERATION", #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+```
+
+
+
+\
+
+---
+
+\
+
+
+```{r}
+
+#Colección C7
+
+
+### GSEA competitivo con la colección de genes C7
+
+
+# Now that you have your msigdb collections ready, prepare your data
+# grab the dataframe you made in step3 script
+# Pull out just the columns corresponding to gene symbols and LogFC for at least one pairwise comparison for the enrichment analysis
+mydata.df.sub <- dplyr::select(mydata.df, geneID, LogFC)
+# construct a named vector
+mydata.gsea <- mydata.df.sub$LogFC
+names(mydata.gsea) <- as.character(mydata.df.sub$geneID)
+mydata.gsea <- sort(mydata.gsea, decreasing = TRUE)
+
+# run GSEA using the 'GSEA' function from clusterProfiler
+set.seed(123) #set a random seed so that we can reproducible ordering for our GSEA results below
+myGSEA.res <- GSEA(mydata.gsea, TERM2GENE=hs_gsea_c7, verbose=FALSE) #could replace C2CP with hs_gsea_c2 object you retrieved from msigdb above
+myGSEA.df <- as_tibble(myGSEA.res@result)
+
+library(openxlsx)
+
+write_csv(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C7.csv")
+write.xlsx(myGSEA.df, "E:\\PRINCESA\\CELIA\\RNAseq\\results\\Gene enrichment analysis\\GSEA\\Desens24h_vs_Allergic\\GSEA_C7.xlsx")
+
+
+
+
+```
+
+
+```{r}
+
+# view results as an interactive table
+datatable(myGSEA.df,
+          extensions = c('KeyTable', "FixedHeader"),
+          caption = 'Signatures enriched in Desens 24h',
+          options = list(keys = TRUE, searchHighlight = TRUE, pageLength = 10, lengthMenu = c("10", "25", "50", "100"))) %>%
+  formatRound(columns=c(2:10), digits=4)
+
+
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1, 2, 3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(1), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(2), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+# create enrichment plots using the enrichplot package
+gseaplot2(myGSEA.res,
+          geneSetID = c(3), #can choose multiple signatures to overlay in this plot
+          pvalue_table = FALSE, #can set this to FALSE for a cleaner plot
+          #title = myGSEA.res$Description[14]
+          ) #can also turn off this title
+
+
+
+```
+
+
+
+
+
+\
+
+
+---
+
+\
+
+## 1.8. Gene Ontology de un subset de genes intersectado con publicación previa
+
+\
+
+### Carga de datos: datos propios y datos previos
+
+\
+
+```{r}
+
+# Datos propios: lista de 168 genes upregulados con la desensibilizacion 2h comparados con alergicas
+
+
+own_data <- read_tsv("E:\\PRINCESA\\CELIA\\RNAseq\\results\\Volcano plot data\\Desens2h_vs_Allergy\\VolcanoPlot_data.tsv")
+
+own_data <- own_data %>% 
+  dplyr::filter((logFC >= 1) & (adj.P.Val < 0.05)) %>% 
+  .$geneID
+
+```
+
+
+```{r}
+
+# Datos propios: lista de 449 genes upregulados con un único challenge con a-IgE
+
+previous_data <- read.xlsx("E:\\PRINCESA\\CELIA\\RNAseq\\Manuscrito\\Upregulated by single anti-IgE stim. PMID 27033170.xlsx")
+
+previous_data <- previous_data %>% 
+  dplyr::filter((logFC >= 1) & (FDR < 0.05)) %>% 
+  .$X1
+
+```
+
+
+
+\
+
+
+### Resta de conjuntos: genes que están en la lista propia pero no en la previa
+
+```{r}
+
+# 124 genes
+
+gene_subset <- own_data[!own_data %in% previous_data]
+
+```
+
+
+```{r}
+
+write_csv(data.frame(gene = gene_subset), "E:\\PRINCESA\\CELIA\\RNAseq\\Manuscrito\\intersect_124genes.csv")
+
+```
+
+\
+
+
+---
+
+\
+
+## GO de este subset de genes
+
+\
+
+
+```{r}
+
+#Genes upregulados: BP
+
+ego_bp <- enrichGO(gene = gene_subset, "org.Hs.eg.db", ont = "BP", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_bp_result <- as_tibble(ego_bp@result)
+
+ego_bp_simplified <- simplify(ego_bp)
+ego_bp_simplified_result <- as_tibble(ego_bp_simplified@result)
+ego_bp_simplified2 <- simplify(ego_bp, cutoff = 0.5)
+ego_bp_simplified2_result <- as_tibble(ego_bp_simplified2@result)
+
+
+
+
+
+```
+
+
+
+```{r}
+
+#Genes upregulados: CC
+
+ego_cc <- enrichGO(gene = gene_subset, "org.Hs.eg.db", ont = "CC", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_cc_result <- as_tibble(ego_cc@result)
+
+ego_cc_simplified <- simplify(ego_cc)
+ego_cc_simplified_result <- as_tibble(ego_cc_simplified@result)
+ego_cc_simplified2 <- simplify(ego_cc, cutoff = 0.5)
+ego_cc_simplified2_result <- as_tibble(ego_cc_simplified2@result)
+
+
+
+
+
+```
+
+
+
+```{r}
+
+#Genes upregulados: MF
+
+ego_mf <- enrichGO(gene = gene_subset, "org.Hs.eg.db", ont = "MF", keyType = "SYMBOL", minGSSize = 2,
+                   pvalueCutoff = 0.1)
+ego_mf_result <- as_tibble(ego_mf@result)
+
+ego_mf_simplified <- simplify(ego_mf)
+ego_mf_simplified_result <- as_tibble(ego_mf_simplified@result)
+ego_mf_simplified2 <- simplify(ego_mf, cutoff = 0.5)
+ego_mf_simplified2_result <- as_tibble(ego_mf_simplified2@result)
+
+
+
+
+
+```
+
+
+
+\
+
+
+---
+
+\
+
+```{r}
+
+
+load("E:\\PRINCESA\\CELIA\\RNAseq\\01_RNAseq_CLS_workspace.RData")
+```
+
